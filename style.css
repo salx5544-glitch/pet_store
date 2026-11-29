@@ -150,6 +150,12 @@ position: absolute;
   inset-inline-start: 16px;
   z-index: 100;
 }
+.admin-switcher {
+  position: fixed;
+  top: 16px;
+  inset-inline-end: 16px;
+  z-index: 100;
+}
 
 #lang-toggle {
   padding: 8px 14px;
@@ -418,6 +424,27 @@ position: absolute;
 
 .product-whatsapp-btn:hover {
   background: #1b5e20;
+  transform: translateY(-1px);
+}
+.product-gmail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 320px;
+  padding: 13px 22px;
+  border-radius: 12px;
+  margin-bottom: 5px;
+  background: linear-gradient(45deg, #d93025,#c1bb22, #00ddff);
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: clamp(0.95rem, 2.8vw, 1.04rem);
+  box-shadow: 0 6px 18px rgba(217, 48, 37, 0.25);
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+.product-gmail-btn:hover {
+  background: #a52714;
   transform: translateY(-1px);
 }
 /* تصغير حجم الأوراق تلقائياً في شاشات الهواتف المحمولة */

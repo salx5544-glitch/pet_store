@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة الأدمن - مسح QR وإدارة الطلبات</title>
+  <style>
+    :root {
+      --bg: #f3f8f4;
+      --card: #ffffff;
+      --primary: #1b5e20;
+      --primary-2: #2e7d32;
+      --accent: #d4a017;
+      --border: #dce9de;
+      --text: #1f2a21;
+      --muted: #5b6b5e;
+      --danger: #c62828;
+      --ok: #2e7d32;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px 14px 48px;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+
+    .top-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      box-shadow: 0 8px 24px rgba(27, 94, 32, 0.06);
+    }
+
+    .top-bar h1 {
+      margin: 0;
+      font-size: clamp(1.2rem, 3.5vw, 1.55rem);
+      color: var(--primary);
+    }
+
+    .top-bar a {
+      text-decoration: none;
+      color: var(--primary-2);
+      font-weight: 700;
+      border: 1.5px solid var(--primary-2);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(27, 94, 32, 0.06);
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.1rem;
+      color: var(--primary);
+    }
+
+    .scan-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      border-radius: 11px;
+      font-weight: 700;
+      transition: 0.2s ease;
+    }
+
+    .btn-primary {
+      background: var(--primary-2);
+      color: #fff;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary);
+    }
+
+    .btn-secondary {
+      background: #eef6ef;
+      color: var(--primary);
+      border: 1px solid #c6dec9;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+    }
+
+    .btn-danger {
+      background: #ffebee;
+      color: var(--danger);
+      border: 1px solid #ffcdd2;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+    }
+
+    .btn-receive {
+      width: 100%;
+      background: var(--primary-2);
+      color: #fff;
+      padding: 13px 18px;
+      font-size: 1rem;
+      margin-top: 14px;
+    }
+
+    .btn-receive:hover {
+      background: var(--primary);
+    }
+
+    .manual-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .manual-row input {
+      flex: 1;
+      min-width: 210px;
+      padding: 10px 14px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border);
+      font-family: monospace;
+      font-size: 0.95rem;
+    }
+
+    #qr-reader {
+      width: 100%;
+      max-width: 440px;
+      margin: 12px auto 0;
+      border-radius: 14px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .alert-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      display: none;
+    }
+
+    .alert-err {
+      background: #ffebee;
+      color: var(--danger);
+      border: 1px solid #ef9a9a;
+    }
+
+    .alert-ok {
+      background: #e8f5e9;
+      color: var(--ok);
+      border: 1px solid #a5d6a7;
+    }
+
+    #active-order-box {
+      display: none;
+      border: 1.5px solid #cde2d0;
+      background: #f9fcf9;
+      border-radius: 14px;
+      padding: 16px;
+      margin-top: 14px;
+    }
+
+    .order-meta {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #e2ede3;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+    }
+
+    .order-items {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .order-item-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #fff;
+      border: 1px solid #e5efe6;
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .order-item-row img {
+      width: 48px;
+      height: 48px;
+      object-fit: cover;
+      border-radius: 8px;
+    }
+
+    .order-total-line {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #e2ede3;
+      font-weight: 800;
+      color: var(--primary);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .completed-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .completed-card {
+      border: 1px solid var(--border);
+      background: #fbfdfb;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .badge-done {
+      background: #e8f5e9;
+      color: var(--primary);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 800;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+  </style>
+</head>
+<body>
+    <!-- شاشة قفل الأدمن -->
+<div id="admin-lock-screen" style="max-width: 420px; margin: 40px auto; background: #fff; border: 1px solid #dce9de; border-radius: 18px; padding: 24px; text-align: center; box-shadow: 0 10px 28px rgba(0,0,0,0.08);">
+  <h2 style="margin: 0 0 10px; color: #1b5e20;">🔒 دخول الأدمن من الهاتف</h2>
+  <p style="margin: 0 0 16px; color: #5b6b5e; font-size: 0.9rem;">أدخل رمز المرور للوصول إلى ماسح QR والطلبات.</p>
+  <input type="password" id="admin-pin-input" inputmode="numeric" placeholder="أدخل رمز المرور" style="width: 100%; padding: 12px 14px; border-radius: 11px; border: 1.5px solid #cde2d0; font-size: 1rem; text-align: center; margin-bottom: 12px; box-sizing: border-box;" />
+  <button type="button" id="admin-unlock-btn" style="width: 100%; padding: 12px; border-radius: 11px; border: none; background: #2e7d32; color: #fff; font-weight: 800; font-size: 1rem; cursor: pointer;">فتح لوحة الأدمن</button>
+  <p id="admin-lock-msg" style="margin: 12px 0 0; color: #c62828; font-size: 0.88rem; font-weight: 700;"></p>
+</div>
+  <div class="container">
+    <div class="top-bar">
+      <h1>📷 لوحة الأدمن - مسح QR وإدارة الطلبات</h1>
+      <a href="index.html">→ العودة للمتجر</a>
+    </div>
+
+    <section class="card">
+      <h2>1. مسح QR أو البحث بالكود / الرقم التسلسلي</h2>
+      <div class="scan-controls">
+        <button type="button" id="start-cam-btn" class="btn-primary">تشغيل الكاميرا لمسح QR</button>
+        <button type="button" id="stop-cam-btn" class="btn-danger" style="display: none;">إيقاف الكاميرا</button>
+        <button type="button" id="refresh-done-btn" class="btn-secondary">تحديث الطلبات المنتهية</button>
+      </div>
+
+      <div id="qr-reader"></div>
+
+      <div class="manual-row">
+        <input type="text" id="manual-code-input" placeholder="أدخل الكود (مثال: CODE-XXXX-YYYY) أو الرقم التسلسلي" />
+        <button type="button" id="lookup-code-btn" class="btn-secondary">عرض السلة</button>
+      </div>
+
+      <div id="admin-alert" class="alert-box"></div>
+
+      <div id="active-order-box">
+        <div class="order-meta">
+          <div><strong>الرقم التسلسلي:</strong> <span id="view-serial" style="font-family: monospace;"></span></div>
+          <div><strong>الكود:</strong> <span id="view-code" style="font-family: monospace;"></span></div>
+          <div><strong>الحالة:</strong> <span id="view-status" style="color: #e65100; font-weight: 800;">قيد الانتظار</span></div>
+        </div>
+
+        <div id="view-items" class="order-items"></div>
+
+        <div class="order-total-line">
+          <span>الإجمالي:</span>
+          <span><span id="view-total-lyd">0 د.ل</span> | <span id="view-total-usd">0$</span></span>
+        </div>
+
+        <button type="button" id="confirm-received-btn" class="btn-receive">✔ تم الاستلام (إنهاء الطلب وقفل الكود وتجديد سلة الزبون)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. العمليات المنتهية</h2>
+      <div id="completed-orders-list" class="completed-list">
+        <p class="muted">جاري تحميل الطلبات المنتهية...</p>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script>
+    const ADMIN_PIN = "pet_store_mine123"; // غيّر الرمز إلى رمز سري خاص بك
+const SESSION_KEY = "pet_admin_unlocked_v1";
+const FAIL_KEY = "pet_admin_fails_v1";
+
+const lockScreen = document.getElementById("admin-lock-screen");
+const mainContainer = document.querySelector(".container");
+const pinInput = document.getElementById("admin-pin-input");
+const unlockBtn = document.getElementById("admin-unlock-btn");
+const lockMsg = document.getElementById("admin-lock-msg");
+
+if (mainContainer) mainContainer.style.display = "none";
+
+function showPanel() {
+  sessionStorage.setItem(SESSION_KEY, "1");
+  sessionStorage.removeItem(FAIL_KEY);
+  if (lockScreen) lockScreen.style.display = "none";
+  if (mainContainer) mainContainer.style.display = "grid";
+}
+
+function handleUnlock() {
+  const fails = Number(sessionStorage.getItem(FAIL_KEY) || "0");
+  if (fails >= 5) {
+    lockMsg.textContent = "تم إيقاف المحاولات مؤقتاً لكثرة المحاولات الخاطئة. أغلق التبويب وأعد فتحه.";
+    return;
+  }
+
+  if (pinInput.value === ADMIN_PIN) {
+    showPanel();
+  } else {
+    const nextFails = fails + 1;
+    sessionStorage.setItem(FAIL_KEY, String(nextFails));
+    lockMsg.textContent = `رمز المرور غير صحيح (المحاولة ${nextFails} من 5).`;
+    pinInput.value = "";
+  }
+}
+
+if (sessionStorage.getItem(SESSION_KEY) === "1") {
+  showPanel();
+}
+
+unlockBtn.addEventListener("click", handleUnlock);
+pinInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleUnlock();
+});
+    (function () {
+      const SUPABASE_URL = "https://akqjccwkugkhjvdepzrp.supabase.co";
+      const SUPABASE_ANON_KEY = "sb_publishable_RE8PfpCyTb-tkrvs376JcQ_4ODPKKIB"; // ضع مفتاح anon public من Supabase هنا
+      const ORDERS_TABLE = "orders";
+      const CART_KEY = "pet_store_demo_cart_v1";
+
+      let currentOrder = null;
+      let html5QrCode = null;
+      let isScanning = false;
+
+      function showAlert(msg, type = "err") {
+        const box = document.getElementById("admin-alert");
+        box.className = `alert-box ${type === "ok" ? "alert-ok" : "alert-err"}`;
+        box.textContent = msg;
+        box.style.display = "block";
+      }
+
+      function hideAlert() {
+        const box = document.getElementById("admin-alert");
+        box.style.display = "none";
+      }
+
+      function renewCustomerCart() {
+        try {
+          localStorage.setItem(CART_KEY, JSON.stringify([]));
+        } catch (_) {}
+      }
+
+      async function fetchOrderByCodeOrSerial(rawQuery) {
+        const clean = String(rawQuery || "").trim();
+        if (!clean) {
+          showAlert("يرجى مسح QR أو إدخال الكود أولاً.", "err");
+          return;
+        }
+
+        if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY === "YOUR_SUPABASE_ANON_KEY") {
+          showAlert("يرجى وضع مفتاح SUPABASE_ANON_KEY داخل ملف admin.html أولاً.", "err");
+          return;
+        }
+
+        hideAlert();
+        document.getElementById("active-order-box").style.display = "none";
+        currentOrder = null;
+
+        const encoded = encodeURIComponent(clean);
+        const url = `${SUPABASE_URL}/rest/v1/${ORDERS_TABLE}?or=(order_code.eq.${encoded},serial_number.eq.${encoded})&limit=1`;
+
+        const res = await fetch(url, {
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+          }
+        });
+
+        if (!res.ok) {
+          showAlert("تعذّر الاتصال بقاعدة البيانات للتحقق من الكود.", "err");
+          return;
+        }
+
+        const rows = await res.json();
+        if (!rows || !rows.length) {
+          showAlert("هذا الكود غير موجود أو غير صالح.", "err");
+          return;
+        }
+
+        const order = rows[0];
+
+        // منع إعادة الظهور أو الاستخدام بعد تسجيله كـ "تم الاستلام"
+        if (order.status === "received") {
+          showAlert("هذا الكود تم استلامه مسبقاً ولم يعد صالحاً للظهور أو الاستخدام مجدداً.", "err");
+          return;
+        }
+
+        currentOrder = order;
+        renderActiveOrder(order);
+      }
+
+      function renderActiveOrder(order) {
+        document.getElementById("view-serial").textContent = order.serial_number;
+        document.getElementById("view-code").textContent = order.order_code;
+        document.getElementById("view-status").textContent = "قيد الانتظار";
+
+        const items = Array.isArray(order.items) ? order.items : [];
+        const itemsContainer = document.getElementById("view-items");
+
+        itemsContainer.innerHTML = items.length
+          ? items
+              .map(
+                (item) => `
+                <div class="order-item-row">
+                  <img src="${item.image || ""}" alt="${item.name || ""}" onerror="this.style.display='none'" />
+                  <div style="flex: 1;">
+                    <div style="font-weight: 700; color: #1b5e20;">${item.name || item.id}</div>
+                    <div class="muted">الكمية: ${item.qty || 1} — السعر: ${item.priceLYD || ""} (${item.priceUSD || ""})</div>
+                  </div>
+                </div>
+              `
+              )
+              .join("")
+          : `<p class="muted">لا توجد عناصر مسجلة في هذا الطلب.</p>`;
+
+        const lyd = Number(order.total_lyd || 0).toLocaleString();
+        const usd = Number(order.total_usd || 0).toLocaleString();
+        document.getElementById("view-total-lyd").textContent = `${lyd} د.ل`;
+        document.getElementById("view-total-usd").textContent = `$${usd}`;
+
+        document.getElementById("active-order-box").style.display = "block";
+      }
+
+      async function markOrderAsReceived() {
+        if (!currentOrder || currentOrder.status === "received") return;
+
+        const btn = document.getElementById("confirm-received-btn");
+        btn.disabled = true;
+        btn.textContent = "جاري تأكيد الاستلام...";
+
+        try {
+          const url = `${SUPABASE_URL}/rest/v1/${ORDERS_TABLE}?id=eq.${encodeURIComponent(currentOrder.id)}`;
+          const res = await fetch(url, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              Prefer: "return=representation"
+            },
+            body: JSON.stringify({
+              status: "received",
+              received_at: new Date().toISOString()
+            })
+          });
+
+          if (!res.ok) {
+            throw new Error("Failed to update status");
+          }
+
+          renewCustomerCart();
+          currentOrder = null;
+          document.getElementById("active-order-box").style.display = "none";
+          document.getElementById("manual-code-input").value = "";
+
+          showAlert("تم تأكيد الاستلام بنجاح؛ أصبح الكود مغلقاً ولن يظهر مجدداً، وتم تجديد سلة الزبون وحفظ الطلب في العمليات المنتهية.", "ok");
+          await loadCompletedOrders();
+        } catch (err) {
+          console.error(err);
+          showAlert("حدث خطأ أثناء تحديث حالة الطلب إلى تم الاستلام.", "err");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "✔ تم الاستلام (إنهاء الطلب وقفل الكود وتجديد سلة الزبون)";
+        }
+      }
+
+      async function loadCompletedOrders() {
+        const listEl = document.getElementById("completed-orders-list");
+
+        if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY === "YOUR_SUPABASE_ANON_KEY") {
+          listEl.innerHTML = `<p class="muted">أدخل مفتاح Supabase لعرض العمليات المنتهية.</p>`;
+          return;
+        }
+
+        try {
+          const url = `${SUPABASE_URL}/rest/v1/${ORDERS_TABLE}?status=eq.received&order=received_at.desc.nullslast,created_at.desc&limit=50`;
+          const res = await fetch(url, {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+            }
+          });
+
+          if (!res.ok) throw new Error("Failed to fetch completed orders");
+          const rows = await res.json();
+
+          if (!rows.length) {
+            listEl.innerHTML = `<p class="muted">لا توجد عمليات منتهية حتى الآن.</p>`;
+            return;
+          }
+
+          listEl.innerHTML = rows
+            .map((r) => {
+              const itemsCount = Array.isArray(r.items)
+                ? r.items.reduce((s, i) => s + (Number(i.qty) || 1), 0)
+                : 0;
+              const dateLabel = r.received_at
+                ? new Date(r.received_at).toLocaleString("ar-LY")
+                : new Date(r.created_at).toLocaleString("ar-LY");
+
+              return `
+                <div class="completed-card">
+                  <div>
+                    <div><strong>الرقم التسلسلي:</strong> <span style="font-family: monospace;">${r.serial_number}</span></div>
+                    <div class="muted">الكود: <span style="font-family: monospace;">${r.order_code}</span> • عدد العناصر: ${itemsCount} • الإجمالي: ${Number(r.total_lyd || 0).toLocaleString()} د.ل</div>
+                    <div class="muted">وقت الاستلام: ${dateLabel}</div>
+                  </div>
+                  <span class="badge-done">تم الاستلام</span>
+                </div>
+              `;
+            })
+            .join("");
+        } catch (err) {
+          console.error(err);
+          listEl.innerHTML = `<p class="muted">تعذّر تحميل العمليات المنتهية.</p>`;
+        }
+      }
+
+      async function startCamera() {
+        if (isScanning || !window.Html5Qrcode) return;
+        const readerEl = document.getElementById("qr-reader");
+        readerEl.style.display = "block";
+
+        html5QrCode = new window.Html5Qrcode("qr-reader");
+        try {
+          await html5QrCode.start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: { width: 220, height: 220 } },
+            async (decodedText) => {
+              await stopCamera();
+              document.getElementById("manual-code-input").value = decodedText.trim();
+              await fetchOrderByCodeOrSerial(decodedText.trim());
+            },
+            () => {}
+          );
+          isScanning = true;
+          document.getElementById("start-cam-btn").style.display = "none";
+          document.getElementById("stop-cam-btn").style.display = "inline-block";
+        } catch (err) {
+          console.error("Camera start failed:", err);
+          showAlert("تعذّر تشغيل الكاميرا، تأكد من منح صلاحية الكاميرا للمتصفح أو استخدم الإدخال اليدوي.", "err");
+        }
+      }
+
+      async function stopCamera() {
+        if (!html5QrCode || !isScanning) return;
+        try {
+          await html5QrCode.stop();
+          await html5QrCode.clear();
+        } catch (_) {}
+        isScanning = false;
+        document.getElementById("qr-reader").style.display = "none";
+        document.getElementById("start-cam-btn").style.display = "inline-block";
+        document.getElementById("stop-cam-btn").style.display = "none";
+      }
+
+      document.getElementById("start-cam-btn").addEventListener("click", startCamera);
+      document.getElementById("stop-cam-btn").addEventListener("click", stopCamera);
+      document.getElementById("lookup-code-btn").addEventListener("click", () => {
+        fetchOrderByCodeOrSerial(document.getElementById("manual-code-input").value);
+      });
+      document.getElementById("manual-code-input").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          fetchOrderByCodeOrSerial(e.target.value);
+        }
+      });
+      document.getElementById("confirm-received-btn").addEventListener("click", markOrderAsReceived);
+      document.getElementById("refresh-done-btn").addEventListener("click", loadCompletedOrders);
+
+      loadCompletedOrders();
+    })();
+  </script>
+</body>
+</html>

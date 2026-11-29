@@ -436,6 +436,26 @@ const uiLabels = {
 const STORAGE_KEY = "site_lang";
 let translations = {};
 
+function getCurrentLang() {
+  return document.documentElement.lang === "en" ? "en" : "ar";
+}
+
+function getLocalizedProduct(entry, lang = getCurrentLang()) {
+  if (!entry) return null;
+  if (entry[lang] || entry.ar) {
+    const localized = entry[lang] || entry.ar;
+    return {
+      name: localized.name,
+      priceLYD: localized.priceLYD,
+      priceUSD: localized.priceUSD,
+      description: localized.description,
+      features: localized.features || [],
+      image: entry.image
+    };
+  }
+  return entry;
+}
+
 async function loadTranslations() {
   try {
     const response = await fetch("translations.json");
@@ -497,6 +517,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   loadTranslations();
 
+  // شاشة التحميل وتقدم تحميل الصور
   const preloader = document.getElementById("preloader");
   const emojiEl = document.getElementById("preloader-emoji");
   const progressBar = document.getElementById("preloader-progress-bar");
@@ -588,6 +609,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // عرض تفاصيل العناصر
   const thingsContainer = document.querySelector(".Things");
   const arrowBtn = document.querySelector(".big-arrow-btn");
   const cards = document.querySelectorAll(".Things .cards");
@@ -595,6 +617,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!thingsContainer || !cards.length) return;
 
   let activeItemId = null;
+  window.currentActivePetId = null;
 
   const fullPageView = document.createElement("main");
   fullPageView.id = "standalone-product-page";
@@ -628,7 +651,9 @@ document.addEventListener("DOMContentLoaded", () => {
             <ul id="full-cat-features" class="product-features-list"></ul>
           </div>
 
-          <a id="full-cat-whatsapp" href="#" target="_blank" rel="noopener" class="product-whatsapp-btn"></a>
+          <div class="product-actions-row" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+            <a id="full-cat-whatsapp" href="#" target="_blank" rel="noopener" class="product-whatsapp-btn"></a>
+          </div>
         </div>
       </div>
     </div>
@@ -639,16 +664,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const originalTitle = document.title;
   const backBtn = document.getElementById("back-to-main-page");
 
-  function getCurrentLang() {
-    return document.documentElement.lang === "en" ? "en" : "ar";
-  }
-
   function renderProductDetails(itemId) {
     const entry = itemsData[itemId];
     if (!entry) return;
 
     const lang = getCurrentLang();
-    const item = entry[lang] || entry.ar;
+    const item = getLocalizedProduct(entry, lang);
     const labels = uiLabels[lang] || uiLabels.ar;
 
     document.title = `${item.name} | ${originalTitle}`;
@@ -657,7 +678,7 @@ document.addEventListener("DOMContentLoaded", () => {
     backBtn.textContent = labels.backToGallery;
 
     const imgEl = document.getElementById("full-cat-img");
-    imgEl.src = entry.image;
+    imgEl.src = item.image;
     imgEl.alt = item.name;
 
     document.getElementById("full-cat-name").textContent = item.name;
@@ -674,12 +695,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const phone = "218911020908";
     const msg = encodeURIComponent(labels.whatsappMessage(item.name, itemId, item.priceLYD));
     waBtn.href = `https://wa.me/${phone}?text=${msg}`;
+
+    document.dispatchEvent(new CustomEvent("productRendered", { detail: { itemId, lang } }));
   }
 
   function openStandaloneProductPage(itemId, updateHash = true) {
     if (!itemsData[itemId]) return;
 
     activeItemId = itemId;
+    window.currentActivePetId = itemId;
     renderProductDetails(itemId);
 
     thingsContainer.style.display = "none";
@@ -694,6 +718,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function returnToMainPage(clearHash = true) {
     activeItemId = null;
+    window.currentActivePetId = null;
     document.title = originalTitle;
     fullPageView.style.display = "none";
     thingsContainer.style.display = "";
@@ -736,3 +761,549 @@ document.addEventListener("DOMContentLoaded", () => {
     openStandaloneProductPage(initialHash, false);
   }
 });
+
+// سلة التسوق التفاعلية + ربط Supabase
+(function () {
+  const SUPABASE_URL = "https://akqjccwkugkhjvdepzrp.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_RE8PfpCyTb-tkrvs376JcQ_4ODPKKIB"; // ضع مفتاح anon public من Supabase هنا
+  const ORDERS_TABLE = "orders";
+  const CART_STORAGE_KEY = "pet_store_demo_cart_v1";
+  const WHATSAPP_PHONE = "218911020908";
+
+  function getCatalog() {
+    if (typeof itemsData !== "undefined") return itemsData;
+    if (typeof petsData !== "undefined") return petsData;
+    if (typeof catsData !== "undefined") return catsData;
+    return {};
+  }
+
+  function parsePrice(priceText) {
+    if (!priceText) return 0;
+    const cleaned = String(priceText).replace(/[^0-9.]/g, "");
+    return parseFloat(cleaned) || 0;
+  }
+
+  function loadCart() {
+    try {
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveCart(cartData) {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartData));
+    } catch (e) {}
+  }
+
+  let cart = loadCart();
+
+  function getActiveProductId() {
+    const candidates = [
+      window.currentActivePetId,
+      window.location.hash ? decodeURIComponent(window.location.hash.replace(/^#/, "")) : "",
+      document.getElementById("product-code-badge") ? document.getElementById("product-code-badge").textContent : ""
+    ];
+
+    for (const raw of candidates) {
+      if (!raw) continue;
+      const match = String(raw).match(/\b(CAT|DOG|FISH|BIRD)\d+\b/i);
+      if (match) {
+        return match[0].toUpperCase();
+      }
+    }
+
+    return "";
+  }
+
+  function showToast(text) {
+    let toast = document.getElementById("cart-toast-msg");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "cart-toast-msg";
+      toast.style.cssText = `
+        position: fixed;
+        bottom: 88px;
+        inset-inline-start: 20px;
+        background: #1b5e20;
+        color: #fff;
+        padding: 10px 18px;
+        border-radius: 10px;
+        font-size: 0.9rem;
+        font-weight: bold;
+        box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+        z-index: 99999;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+        pointer-events: none;
+      `;
+      document.body.appendChild(toast);
+    }
+    toast.textContent = text;
+    toast.style.opacity = "1";
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => {
+      toast.style.opacity = "0";
+    }, 2200);
+  }
+
+  function addToCart(rawId) {
+    const productId = String(rawId || getActiveProductId()).trim().toUpperCase();
+    const rawEntry = getCatalog()[productId];
+    const product = getLocalizedProduct(rawEntry, getCurrentLang());
+
+    if (!product) {
+      showToast("تعذّر تحديد المنتج، تأكد من رمز البطاقة.");
+      return false;
+    }
+
+    const existing = cart.find((item) => item.id === productId);
+    if (existing) {
+      existing.qty += 1;
+      existing.name = product.name;
+      existing.priceLYD = product.priceLYD;
+      existing.priceUSD = product.priceUSD;
+      existing.numLYD = parsePrice(product.priceLYD);
+      existing.numUSD = parsePrice(product.priceUSD);
+      existing.image = product.image;
+    } else {
+      cart.push({
+        id: productId,
+        name: product.name,
+        image: product.image,
+        priceLYD: product.priceLYD,
+        priceUSD: product.priceUSD,
+        numLYD: parsePrice(product.priceLYD),
+        numUSD: parsePrice(product.priceUSD),
+        qty: 1
+      });
+    }
+
+    saveCart(cart);
+    updateCartUI();
+    showToast(`تمت إضافة "${product.name}" إلى السلة`);
+    return true;
+  }
+
+  function changeQty(productId, delta) {
+    const index = cart.findIndex((item) => item.id === productId);
+    if (index === -1) return;
+
+    cart[index].qty += delta;
+    if (cart[index].qty <= 0) {
+      cart.splice(index, 1);
+    }
+
+    saveCart(cart);
+    updateCartUI();
+  }
+
+  function removeFromCart(productId) {
+    cart = cart.filter((item) => item.id !== productId);
+    saveCart(cart);
+    updateCartUI();
+  }
+
+  function clearCart() {
+    cart = [];
+    saveCart(cart);
+    updateCartUI();
+  }
+
+  function generateSerialNumber() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    return `ORD-${y}${m}${d}-${rand}`;
+  }
+
+  function generateUniqueOrderCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let p1 = "";
+    let p2 = "";
+    for (let i = 0; i < 4; i++) {
+      p1 += chars[Math.floor(Math.random() * chars.length)];
+      p2 += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return `CODE-${p1}-${p2}`;
+  }
+
+  async function saveOrderToSupabase(orderRecord) {
+    if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY === "YOUR_SUPABASE_ANON_KEY") {
+      return { ok: false, reason: "missing_key" };
+    }
+
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${ORDERS_TABLE}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        Prefer: "return=representation"
+      },
+      body: JSON.stringify([orderRecord])
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Supabase insert failed");
+    }
+
+    return { ok: true };
+  }
+
+  function loadQrLibrary(callback) {
+    if (window.QRCode) {
+      callback();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+    script.onload = callback;
+    script.onerror = callback;
+    document.head.appendChild(script);
+  }
+
+  function openOrderQrModal({ serialNumber, orderCode, whatsappUrl }) {
+    let modal = document.getElementById("order-qr-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "order-qr-modal";
+      modal.style.cssText = `
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 100000;
+        background: rgba(0, 0, 0, 0.55);
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+      `;
+
+      modal.innerHTML = `
+        <div style="width: min(380px, 94vw); background: #fff; border-radius: 18px; padding: 22px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.25);">
+          <h3 style="margin: 0 0 12px; color: #1b5e20; font-size: 1.15rem;">تم إنشاء كود الطلب</h3>
+          <div style="background: #f3f9f4; border: 1px solid #d4e8d7; border-radius: 12px; padding: 10px; margin-bottom: 14px; font-size: 0.92rem; text-align: start;">
+            <div><strong>الرقم التسلسلي:</strong> <span id="qr-modal-serial" style="color:#1b5e20; font-family: monospace;"></span></div>
+            <div style="margin-top: 4px;"><strong>الكود:</strong> <span id="qr-modal-code" style="color:#1b5e20; font-family: monospace;"></span></div>
+          </div>
+          <div id="qr-canvas-box" style="display: flex; justify-content: center; margin: 12px 0 16px;"></div>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <a id="qr-modal-wa-link" href="#" target="_blank" rel="noopener" style="display: block; padding: 11px; border-radius: 11px; background: #2e7d32; color: #fff; text-decoration: none; font-weight: 800;">إرسال الرقم التسلسلي والكود عبر واتساب</a>
+            <button type="button" id="qr-modal-close" style="padding: 9px; border-radius: 10px; border: 1px solid #ccc; background: #f7f7f7; color: #333; font-weight: 700; cursor: pointer;">إغلاق</button>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+
+      document.getElementById("qr-modal-close").addEventListener("click", () => {
+        modal.style.display = "none";
+      });
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.style.display = "none";
+      });
+    }
+
+    document.getElementById("qr-modal-serial").textContent = serialNumber;
+    document.getElementById("qr-modal-code").textContent = orderCode;
+    document.getElementById("qr-modal-wa-link").href = whatsappUrl;
+
+    const qrBox = document.getElementById("qr-canvas-box");
+    qrBox.innerHTML = "";
+
+    loadQrLibrary(() => {
+      if (window.QRCode) {
+        new window.QRCode(qrBox, {
+          text: orderCode,
+          width: 180,
+          height: 180
+        });
+      } else {
+        qrBox.innerHTML = `<strong style="font-family: monospace; font-size: 1.1rem;">${orderCode}</strong>`;
+      }
+    });
+
+    modal.style.display = "flex";
+  }
+
+  async function handleCheckoutProcess(event) {
+    if (!cart.length) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const serialNumber = generateSerialNumber();
+    const orderCode = generateUniqueOrderCode();
+    const sumLYD = cart.reduce((acc, item) => acc + (Number(item.numLYD) || 0) * (Number(item.qty) || 1), 0);
+    const sumUSD = cart.reduce((acc, item) => acc + (Number(item.numUSD) || 0) * (Number(item.qty) || 1), 0);
+
+    // رسالة واتساب تحتوي فقط على الرقم التسلسلي والكود
+    const waText = `الرقم التسلسلي: ${serialNumber}\nالكود: ${orderCode}`;
+    const whatsappUrl = `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(waText)}`;
+
+    try {
+      await saveOrderToSupabase({
+        serial_number: serialNumber,
+        order_code: orderCode,
+        items: cart,
+        total_lyd: sumLYD,
+        total_usd: sumUSD,
+        status: "pending"
+      });
+    } catch (err) {
+      console.error("Failed to save order in Supabase:", err);
+      showToast("تعذّر حفظ الطلب في السحابة، تم إنشاء الكود محلياً.");
+    }
+
+    clearCart();
+    const drawer = document.getElementById("cart-drawer");
+    if (drawer) drawer.style.display = "none";
+
+    openOrderQrModal({ serialNumber, orderCode, whatsappUrl });
+  }
+
+  function refreshDetailButtonLabel() {
+    const addBtn = document.getElementById("full-cat-add-cart");
+    if (!addBtn) return;
+    const activeId = getActiveProductId();
+    const inCart = cart.find((i) => i.id === activeId);
+    addBtn.textContent = inCart
+      ? `🛒 أضف إلى السلة (${inCart.qty} في السلة)`
+      : "🛒 أضف إلى السلة";
+  }
+
+  function ensureAddToCartButton() {
+    const whatsappBtn = document.getElementById("full-cat-whatsapp");
+    if (!whatsappBtn) return;
+
+    let addBtn = document.getElementById("full-cat-add-cart");
+    if (!addBtn) {
+      addBtn = document.createElement("button");
+      addBtn.id = "full-cat-add-cart";
+      addBtn.type = "button";
+      addBtn.style.cssText = `
+        padding: 12px 22px;
+        border-radius: 12px;
+        border: 2px solid #2e7d32;
+        background: #ffffff;
+        color: #2e7d32;
+        font-weight: bold;
+        font-size: 1rem;
+        cursor: pointer;
+      `;
+      whatsappBtn.parentNode.insertBefore(addBtn, whatsappBtn);
+    }
+
+    addBtn.onclick = function () {
+      addToCart();
+    };
+
+    refreshDetailButtonLabel();
+  }
+
+  function ensureCartWidget() {
+    if (!document.getElementById("cart-floating-btn")) {
+      const btn = document.createElement("button");
+      btn.id = "cart-floating-btn";
+      btn.type = "button";
+      btn.setAttribute("aria-label", "سلة التسوق");
+      btn.style.cssText = `
+        position: fixed;
+        bottom: 20px;
+        inset-inline-start: 20px;
+        z-index: 9998;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 18px;
+        border-radius: 999px;
+        border: none;
+        background: #2e7d32;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 0.95rem;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(27, 94, 32, 0.3);
+      `;
+      btn.innerHTML = `<span>🛒</span><span>السلة</span><span id="cart-count-badge" style="background: #ffffff; color: #1b5e20; border-radius: 999px; padding: 2px 8px; font-size: 0.85rem;">0</span>`;
+      document.body.appendChild(btn);
+    }
+
+    if (!document.getElementById("cart-drawer")) {
+      const drawer = document.createElement("aside");
+      drawer.id = "cart-drawer";
+      drawer.style.cssText = `
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(0, 0, 0, 0.45);
+        justify-content: flex-start;
+      `;
+
+      drawer.innerHTML = `
+        <div style="width: min(400px, 92vw); height: 100%; background: #ffffff; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; box-shadow: 0 12px 36px rgba(0,0,0,0.2);">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid #e5ece6;">
+              <strong style="color: #1b5e20; font-size: 1.05rem;">🛒 سلة الطلبات</strong>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" id="cart-clear-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid #d32f2f; background: #fff; color: #d32f2f; font-size: 0.8rem; font-weight: bold; cursor: pointer;">تفريغ</button>
+                <button type="button" id="cart-close-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid #ccc; background: #f5f5f5; color: #333; font-size: 0.85rem; font-weight: bold; cursor: pointer;">✕</button>
+              </div>
+            </div>
+
+            <div id="cart-items-list" style="margin-top: 14px; display: flex; flex-direction: column; gap: 10px;"></div>
+          </div>
+
+          <div style="border-top: 1px solid #e5ece6; padding-top: 14px; margin-top: 16px;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 12px; font-weight: 800; color: #1b5e20;">
+              <span>الإجمالي:</span>
+              <span><span id="cart-total-lyd">0 د.ل</span> | <span id="cart-total-usd">0$</span></span>
+            </div>
+            <a id="cart-checkout-btn" href="#" target="_blank" rel="noopener" style="display: block; text-align: center; padding: 12px; border-radius: 12px; background: #2e7d32; color: #fff; text-decoration: none; font-weight: 800;">إرسال الطلب عبر واتساب</a>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(drawer);
+
+      const floatBtn = document.getElementById("cart-floating-btn");
+      const closeBtn = document.getElementById("cart-close-btn");
+      const clearBtn = document.getElementById("cart-clear-btn");
+
+      floatBtn.addEventListener("click", () => {
+        drawer.style.display = "flex";
+        updateCartUI();
+      });
+
+      closeBtn.addEventListener("click", () => {
+        drawer.style.display = "none";
+      });
+
+      drawer.addEventListener("click", (e) => {
+        if (e.target === drawer) {
+          drawer.style.display = "none";
+        }
+      });
+
+      clearBtn.addEventListener("click", clearCart);
+    }
+  }
+
+  function updateCartUI() {
+    ensureCartWidget();
+    ensureAddToCartButton();
+
+    const badge = document.getElementById("cart-count-badge");
+    const listEl = document.getElementById("cart-items-list");
+    const totalLydEl = document.getElementById("cart-total-lyd");
+    const totalUsdEl = document.getElementById("cart-total-usd");
+    const checkoutBtn = document.getElementById("cart-checkout-btn");
+
+    refreshDetailButtonLabel();
+
+    if (!badge || !listEl) return;
+
+    const totalCount = cart.reduce((sum, item) => sum + item.qty, 0);
+    badge.textContent = totalCount;
+
+    if (cart.length === 0) {
+      listEl.innerHTML = `<p style="text-align: center; color: #777; margin: 30px 0;">السلة فارغة حالياً</p>`;
+      totalLydEl.textContent = "0 د.ل";
+      totalUsdEl.textContent = "0$";
+      checkoutBtn.href = "#";
+      checkoutBtn.onclick = (e) => {
+        e.preventDefault();
+        showToast("السلة فارغة!");
+      };
+      return;
+    }
+
+    checkoutBtn.onclick = null;
+
+    let sumLYD = 0;
+    let sumUSD = 0;
+
+    listEl.innerHTML = cart
+      .map((item) => {
+        sumLYD += item.numLYD * item.qty;
+        sumUSD += item.numUSD * item.qty;
+
+        return `
+          <div style="display: flex; gap: 10px; align-items: center; background: #f7faf7; padding: 10px; border-radius: 12px; border: 1px solid #e3ede4;">
+            <img src="${item.image}" alt="${item.name}" style="width: 56px; height: 56px; object-fit: cover; border-radius: 8px;" />
+            <div style="flex: 1; min-width: 0;">
+              <div style="font-weight: bold; color: #1b5e20; font-size: 0.92rem;">${item.name}</div>
+              <div style="font-size: 0.82rem; color: #555;">${item.priceLYD} | ${item.priceUSD}</div>
+              <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
+                <button type="button" data-cart-dec="${item.id}" style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid #2e7d32; background: #fff; color: #2e7d32; font-weight: bold; cursor: pointer;">-</button>
+                <span style="font-weight: bold; font-size: 0.88rem; min-width: 18px; text-align: center;">${item.qty}</span>
+                <button type="button" data-cart-inc="${item.id}" style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid #2e7d32; background: #2e7d32; color: #fff; font-weight: bold; cursor: pointer;">+</button>
+                <button type="button" data-cart-del="${item.id}" style="margin-inline-start: auto; border: none; background: transparent; color: #d32f2f; font-weight: bold; cursor: pointer; font-size: 0.82rem;">حذف</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    totalLydEl.textContent = `${sumLYD.toLocaleString()} د.ل`;
+    totalUsdEl.textContent = `$${sumUSD.toLocaleString()}`;
+
+    const summaryLines = cart.map((i) => `- ${i.name} (${i.id}) × ${i.qty} (${i.priceLYD})`).join("\n");
+    const fullMessage = `مرحباً، أود طلب المنتجات التالية:\n${summaryLines}\nالإجمالي: ${sumLYD.toLocaleString()} د.ل | $${sumUSD.toLocaleString()}`;
+    checkoutBtn.href = `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(fullMessage)}`;
+
+    listEl.querySelectorAll("[data-cart-inc]").forEach((b) => {
+      b.addEventListener("click", () => changeQty(b.getAttribute("data-cart-inc"), 1));
+    });
+    listEl.querySelectorAll("[data-cart-dec]").forEach((b) => {
+      b.addEventListener("click", () => changeQty(b.getAttribute("data-cart-dec"), -1));
+    });
+    listEl.querySelectorAll("[data-cart-del]").forEach((b) => {
+      b.addEventListener("click", () => removeFromCart(b.getAttribute("data-cart-del")));
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    const checkoutBtn = event.target.closest("#cart-checkout-btn");
+    if (checkoutBtn) {
+      handleCheckoutProcess(event);
+    }
+  }, true);
+
+  document.addEventListener("DOMContentLoaded", () => {
+    updateCartUI();
+  });
+
+  document.addEventListener("productRendered", () => {
+    ensureAddToCartButton();
+    refreshDetailButtonLabel();
+  });
+
+  document.addEventListener("languageChanged", () => {
+    const lang = getCurrentLang();
+    const catalog = getCatalog();
+    cart = cart.map((item) => {
+      const localized = getLocalizedProduct(catalog[item.id], lang);
+      if (!localized) return item;
+      return {
+        ...item,
+        name: localized.name,
+        priceLYD: localized.priceLYD,
+        priceUSD: localized.priceUSD,
+        numLYD: parsePrice(localized.priceLYD),
+        numUSD: parsePrice(localized.priceUSD),
+        image: localized.image
+      };
+    });
+    saveCart(cart);
+    updateCartUI();
+  });
+})();
